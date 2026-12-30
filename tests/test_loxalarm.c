@@ -118,6 +118,8 @@ static void S06_max_shelve_zero_rejected_at_init(void) {
     const lox_alarm_config_t cfg = { .shelvable = true, .max_shelve_ms = 0 };
     lox_alarm_t a;
     EXPECT_EQ_I32(SC, lox_alarm_init(&a, &cfg), LOXALARM_ERR_INVALID_ARG);
+    const lox_alarm_config_t valid = {0};
+    EXPECT_EQ_I32(SC, lox_alarm_init(NULL, &valid), LOXALARM_ERR_INVALID_ARG);
 }
 
 static void S07_clock_wrap_boundary_is_supported(void) {
@@ -158,6 +160,14 @@ static void S09_counter_saturation_does_not_block_state_transitions(void) {
     EXPECT_EQ_I32(SC, lox_alarm_shelve(&a, 10, 1, 3), LOXALARM_OK);
     EXPECT_EQ_I32(SC, lox_alarm_state(&a), LOX_ALARM_SHELVED);
     EXPECT_EQ_U32(SC, a.shelve_count, UINT32_MAX);
+    const lox_alarm_config_t latched = { .latched = true };
+    EXPECT_EQ_I32(SC, lox_alarm_init(&a, &latched), LOXALARM_OK);
+    a.ack_count = UINT32_MAX;
+    EXPECT_EQ_I32(SC, lox_alarm_update(&a, true, 0), LOXALARM_OK);
+    EXPECT_EQ_I32(SC, lox_alarm_update(&a, false, 1), LOXALARM_OK);
+    EXPECT_EQ_I32(SC, lox_alarm_ack(&a, 2, 42), LOXALARM_OK);
+    EXPECT_EQ_I32(SC, lox_alarm_state(&a), LOX_ALARM_NORMAL);
+    EXPECT_EQ_U32(SC, a.ack_count, UINT32_MAX);
 }
 
 static void S10_snapshot_portable_roundtrip(void) {
@@ -170,7 +180,7 @@ static void S10_snapshot_portable_roundtrip(void) {
     lox_alarm_update(&a, false, 1);
     lox_alarm_shelve(&a, 10, 2, 5);
 
-    lox_alarm_snapshot_t snap;
+    lox_alarm_snapshot_t snap = {0};
     EXPECT_EQ_I32(SC, lox_alarm_snapshot_save(&a, &snap), LOXALARM_OK);
     snap.schema_id = 77;
 
@@ -195,7 +205,7 @@ static void S10_snapshot_portable_roundtrip(void) {
 static void S11_snapshot_decoder_rejects_corruption(void) {
     const char *SC = "S11";
     const uint8_t zero[LOXALARM_SNAPSHOT_WIRE_SIZE] = {0};
-    lox_alarm_snapshot_t snap;
+    lox_alarm_snapshot_t snap = {0};
     uint32_t schema_id = 0;
 
     EXPECT_EQ_I32(SC, lox_alarm_snapshot_decode(&snap, &schema_id, zero, sizeof(zero)), LOXALARM_ERR_INVALID_SNAPSHOT);
@@ -275,6 +285,28 @@ static void S16_snapshot_rejects_latched_return_when_not_latched(void) {
     EXPECT_EQ_I32(SC, lox_alarm_snapshot_load(&a, &cfg, &snap, 0), LOXALARM_ERR_INVALID_SNAPSHOT);
 }
 
+
+static void S17_shelve_snapshot_deadline_wrap(void) {
+    const char *SC = "S17";
+    const lox_alarm_config_t cfg = { .shelvable = true, .max_shelve_ms = 1000 };
+    lox_alarm_t a, b = {0};
+    lox_alarm_snapshot_t snap = {0}, decoded = {0};
+    uint8_t wire[LOXALARM_SNAPSHOT_WIRE_SIZE];
+    EXPECT_EQ_I32(SC, lox_alarm_init(&a, &cfg), LOXALARM_OK);
+    EXPECT_EQ_I32(SC, lox_alarm_update(&a, true, UINT32_MAX - 9u), LOXALARM_OK);
+    EXPECT_EQ_I32(SC, lox_alarm_shelve(&a, 10u, UINT32_MAX - 9u, 7u), LOXALARM_OK);
+    EXPECT_EQ_I32(SC, lox_alarm_snapshot_save(&a, &snap), LOXALARM_OK);
+    EXPECT_EQ_U32(SC, snap.shelve_expires_ms, 0u);
+    EXPECT_EQ_I32(SC, lox_alarm_snapshot_encode(&snap, snap.schema_id, wire, sizeof(wire), NULL), LOXALARM_OK);
+    EXPECT_EQ_I32(SC, lox_alarm_snapshot_decode(&decoded, NULL, wire, sizeof(wire)), LOXALARM_OK);
+    EXPECT_EQ_I32(SC, lox_alarm_snapshot_load(&b, &cfg, &decoded, UINT32_MAX), LOXALARM_OK);
+    EXPECT_EQ_I32(SC, lox_alarm_state(&b), LOX_ALARM_SHELVED);
+    EXPECT_EQ_I32(SC, lox_alarm_snapshot_load(&b, &cfg, &decoded, 0u), LOXALARM_OK);
+    EXPECT_EQ_I32(SC, lox_alarm_state(&b), LOX_ALARM_ACTIVE);
+    decoded.flags &= (uint8_t)~(1u << 2);
+    EXPECT_EQ_I32(SC, lox_alarm_snapshot_load(&b, &cfg, &decoded, 0u), LOXALARM_ERR_INVALID_SNAPSHOT);
+}
+
 int main(void) {
     S01_on_delay_exact_boundary_activates();
     S02_off_delay_exact_boundary_clears();
@@ -292,6 +324,7 @@ int main(void) {
     S14_null_and_uninitialised_queries_are_safe();
     S15_snapshot_rejects_shelved_state_when_not_shelvable();
     S16_snapshot_rejects_latched_return_when_not_latched();
+    S17_shelve_snapshot_deadline_wrap();
 
     if (g_failures == 0) {
         printf("OK\n");

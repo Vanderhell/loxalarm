@@ -319,7 +319,7 @@ static inline lox_alarm_status_t lox_alarm__snapshot_validate(const lox_alarm_co
             snap->shelve_resume_state != (uint8_t)LOX_ALARM_LATCHED_RETURN) {
             return LOXALARM_ERR_INVALID_SNAPSHOT;
         }
-        if ((snap->flags & (1u << 2)) == 0u || snap->shelve_expires_ms == 0u) {
+        if ((snap->flags & (1u << 2)) == 0u) {
             return LOXALARM_ERR_INVALID_SNAPSHOT;
         }
     } else if ((snap->flags & (1u << 2)) != 0u || snap->shelve_expires_ms != 0u) {
@@ -336,8 +336,11 @@ static inline lox_alarm_status_t lox_alarm__snapshot_validate(const lox_alarm_co
 /* ---------------------------------------------------------------------- */
 
 static inline lox_alarm_status_t lox_alarm_init(lox_alarm_t *a, const lox_alarm_config_t *cfg) {
+    if (a == NULL) {
+        return LOXALARM_ERR_INVALID_ARG;
+    }
     lox_alarm_status_t r = lox_alarm__validate_config(cfg);
-    if (a == NULL || r != LOXALARM_OK) {
+    if (r != LOXALARM_OK) {
         return r;
     }
 
@@ -478,7 +481,7 @@ static inline lox_alarm_status_t lox_alarm_ack(lox_alarm_t *a, uint32_t now_ms, 
 
     lox_alarm__clear_transients(a);
     a->ack_id = op_id;
-    a->ack_count++;
+    lox_alarm__sat_inc_u32(&a->ack_count);
     a->reason_flags |= LOX_REASON_ACK;
     a->just_acked = true;
     a->cond_true_since_ms = 0;
