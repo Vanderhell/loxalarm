@@ -303,7 +303,7 @@ static void S17_shelve_snapshot_deadline_wrap(void) {
     EXPECT_EQ_I32(SC, lox_alarm_state(&b), LOX_ALARM_SHELVED);
     EXPECT_EQ_I32(SC, lox_alarm_snapshot_load(&b, &cfg, &decoded, 0u), LOXALARM_OK);
     EXPECT_EQ_I32(SC, lox_alarm_state(&b), LOX_ALARM_ACTIVE);
-    decoded.flags &= (uint8_t)~(1u << 2);
+    decoded.flags &= UINT8_C(0xFB);
     EXPECT_EQ_I32(SC, lox_alarm_snapshot_load(&b, &cfg, &decoded, 0u), LOXALARM_ERR_INVALID_SNAPSHOT);
 }
 
